@@ -179,6 +179,7 @@ func (e ReconnectEnded) OccurredAt() time.Time { return e.At }
 
 // Phases of a model request, in ModelProgress.Phase.
 const (
+	PhaseQueued     = "queued"
 	PhaseConnecting = "connecting"
 	PhaseSending    = "sending"
 	PhaseWaiting    = "waiting"

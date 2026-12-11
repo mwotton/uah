@@ -140,6 +140,8 @@ func (s State) activity() string {
 	case !l.Turn.IsZero() || s.Writing():
 		p := l.Progress
 		switch {
+		case p.Phase == engine.PhaseQueued:
+			return "Waiting for a thinking slot"
 		case p.Phase == engine.PhaseSending || p.Phase == engine.PhaseWaiting || p.Phase == engine.PhaseConnecting:
 			return "Waiting for the model"
 		case p.Tool == patch.ToolName:

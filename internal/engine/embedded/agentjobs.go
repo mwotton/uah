@@ -18,6 +18,7 @@ var errAgentInterrupted = errors.New("interrupted: the run stopped while this ag
 type agentJobs struct {
 	ctx      context.Context
 	agents   engine.Subagents // nil: subagents are off
+	yield    func(sessionID string)
 	parentID string
 	updates  chan operation.Operation
 
@@ -25,8 +26,8 @@ type agentJobs struct {
 	cancels map[operation.ID]context.CancelFunc
 }
 
-func newAgentJobs(ctx context.Context, agents engine.Subagents, parentID string) *agentJobs {
-	return &agentJobs{ctx: ctx, agents: agents, parentID: parentID, updates: make(chan operation.Operation), cancels: map[operation.ID]context.CancelFunc{}}
+func newAgentJobs(ctx context.Context, agents engine.Subagents, parentID string, yield func(string)) *agentJobs {
+	return &agentJobs{ctx: ctx, agents: agents, parentID: parentID, yield: yield, updates: make(chan operation.Operation), cancels: map[operation.ID]context.CancelFunc{}}
 }
 
 func (*agentJobs) RemoteJobPlanType() operation.RemoteJobPlanType       { return agentPlanType }
@@ -97,6 +98,9 @@ func (j *agentJobs) run(ctx context.Context, op operation.Operation, state opera
 func (j *agentJobs) call(ctx context.Context, plan agentPlan) (string, error) {
 	if j.agents == nil {
 		return "", errors.New("subagents are not enabled")
+	}
+	if j.yield != nil && (plan.Tool == "wait_agent" || plan.Tool == "wait") {
+		j.yield(j.parentID)
 	}
 
 	return j.agents.Call(ctx, engine.AgentCall{ParentID: j.parentID, CallID: plan.CallID, Tool: plan.Tool, Args: plan.Arguments}) // the subagents' errors are for the model

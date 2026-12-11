@@ -312,14 +312,15 @@ type shellJobs struct {
 	session   *sessionShells
 	sessionID string
 	logDir    string
+	yield     func(sessionID string)
 	updates   chan operation.Operation
 
 	mu      sync.Mutex
 	cancels map[operation.ID]context.CancelFunc
 }
 
-func newShellJobs(ctx context.Context, s *shells, session *sessionShells, sessionID, logDir string) *shellJobs {
-	return &shellJobs{ctx: ctx, shells: s, session: session, sessionID: sessionID, logDir: logDir, updates: make(chan operation.Operation), cancels: map[operation.ID]context.CancelFunc{}}
+func newShellJobs(ctx context.Context, s *shells, session *sessionShells, sessionID, logDir string, yield func(string)) *shellJobs {
+	return &shellJobs{ctx: ctx, shells: s, session: session, sessionID: sessionID, logDir: logDir, yield: yield, updates: make(chan operation.Operation), cancels: map[operation.ID]context.CancelFunc{}}
 }
 
 func (*shellJobs) RemoteJobPlanType() operation.RemoteJobPlanType       { return shellPlanType }
@@ -402,6 +403,9 @@ func (j *shellJobs) call(ctx context.Context, plan shellPlan) (string, error) {
 		return fmt.Sprintf("Background shell %s started (process group %d). It runs on after this call; its output goes to %s, which you can read with tail or grep. "+
 			"You will get a <background_shell_notification> when it exits, so do not poll it; wait_shell waits for it and kill_shell stops it.", sh.id, sh.group, sh.log), nil
 	case shellOpWait:
+		if j.yield != nil {
+			j.yield(j.sessionID)
+		}
 		ends, timedOut, err := j.shells.waitFor(ctx, time.Duration(plan.TimeoutMS)*time.Millisecond, j.sessionID, plan.IDs)
 		if err != nil {
 			return "", err

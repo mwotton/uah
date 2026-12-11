@@ -140,6 +140,7 @@ type questionTranslator struct {
 	// early by an interrupt.
 	ctx context.Context
 	ask engine.AskUser
+	yield func()
 }
 
 func (t questionTranslator) Translate(ctx tool.Context, call llm.ToolCall) tool.CallStatus {
@@ -159,6 +160,9 @@ func (t questionTranslator) decide(ctx context.Context, call llm.ToolCall) submi
 	questions, err := parseQuestions(call.Arguments)
 	if err != nil {
 		return refuse(tool.ErrorStatus(err.Error(), 0))
+	}
+	if t.yield != nil {
+		t.yield()
 	}
 	answers, err := t.ask(ctx, engine.QuestionRequest{CallID: call.CallID, Questions: questions})
 	skipped := errors.Is(err, engine.ErrQuestionsSkipped)

@@ -58,6 +58,10 @@ const (
 	EnvModelVerbosity = "UAH_MODEL_VERBOSITY"
 	// EnvMaxAttempts is the runner's variable for the attempt limit.
 	EnvMaxAttempts = "UAH_LLM_MAX_ATTEMPTS"
+	// EnvThinkingSlots is --thinking-slots's variable (0 disables).
+	EnvThinkingSlots = "UAH_THINKING_SLOTS"
+	// EnvSlotYieldAfter is --slot-yield-after's variable (e.g. 1s, 0s).
+	EnvSlotYieldAfter = "UAH_SLOT_YIELD_AFTER"
 )
 
 // Source is where an effective setting came from.

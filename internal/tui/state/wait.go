@@ -75,6 +75,8 @@ func (s State) CurrentWait() (Wait, bool) {
 func (s State) modelWait(p engine.ModelProgress) Wait {
 	w := Wait{What: "Thinking", Since: s.Live.Turn}
 	switch {
+	case p.Phase == engine.PhaseQueued:
+		w.What = "Waiting for a thinking slot"
 	case p.Phase == engine.PhaseSending:
 		w.What = "Sending the request · " + humanize.Bytes(uint64(p.Bytes))
 	case p.Phase == engine.PhaseWaiting || p.Phase == engine.PhaseConnecting:
@@ -86,7 +88,7 @@ func (s State) modelWait(p engine.ModelProgress) Wait {
 	case s.Writing():
 		w.What = "Writing"
 	}
-	if gap := s.Now.Sub(p.At); !p.At.IsZero() && gap >= 30*time.Second { // a stall
+	if gap := s.Now.Sub(p.At); !p.At.IsZero() && p.Phase != engine.PhaseQueued && gap >= 30*time.Second { // a stall
 		w.Detail, w.Warn = joinDetail(w.Detail, "no data for "+gap.Truncate(time.Second).String()), true
 	}
 

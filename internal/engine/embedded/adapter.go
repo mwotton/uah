@@ -39,6 +39,10 @@ type switcher struct {
 	seen func(llm.Request, llm.Response, string, remoteItem)
 	// cacheKey, when set, replaces the session's ID as the prompt cache key.
 	cacheKey string
+	// sessionID, subagent, and slots coordinate thinking-slot scheduling (slots.go).
+	sessionID string
+	subagent  bool
+	slots     *slotPool
 	// tools, when set, rewrites each request's tools, such as Bash for the
 	// run's current permission mode.
 	tools func([]llm.Tool) []llm.Tool
@@ -169,7 +173,12 @@ func (s *switcher) respond(ctx context.Context, req llm.Request, opts llm.Reques
 	if c, ok := ctx.Value(callKey{}).(*modelCall); ok {
 		c.setEffort(line)
 	}
+	release, err := s.acquireSlot(ctx, kindTurn)
+	if err != nil {
+		return llm.Response{}, false, done(err)
+	}
 	resp, err = client.Respond(ctx, req, opts)
+	release()
 	err = done(err)
 	if err == nil && s.seen != nil && !compacting {
 		item, _ := ctx.Value(remoteItemsKey{}).(remoteItem)
@@ -323,7 +332,12 @@ func (s *switcher) directKind(kind string) llm.Adapter {
 			opts.CacheKey = s.cacheKey
 		}
 		ctx, done := s.observe(ctx, kind)
+		release, err := s.acquireSlot(ctx, kind)
+		if err != nil {
+			return llm.Response{}, done(err)
+		}
 		resp, err := client.Respond(ctx, req, opts)
+		release()
 
 		return resp, done(err) // llmcall wraps model errors
 	})
@@ -333,4 +347,42 @@ type adapterFunc func(context.Context, llm.Request, llm.RequestOptions) (llm.Res
 
 func (f adapterFunc) Respond(ctx context.Context, req llm.Request, opts llm.RequestOptions) (llm.Response, error) {
 	return f(ctx, req, opts)
+}
+
+// acquireSlot reserves a thinking slot for a request of kind before it hits
+// the provider client. Returns a no-op releaser when thinking slots are off.
+func (s *switcher) acquireSlot(ctx context.Context, kind string) (func(), error) {
+	if s.slots == nil {
+		return func() {}, nil
+	}
+	turnPrio := slotPrioForeground
+	if s.subagent {
+		turnPrio = slotPrioSubagent
+	}
+	prio, leasePrio, allowLease := turnPrio, turnPrio, true
+	switch kind {
+	case kindReview:
+		prio, leasePrio, allowLease = slotPrioAux, turnPrio, false
+	case kindDirect:
+		// Compaction unblocks the session's pending turn; hand the lease back
+		// to the session at its turn priority so the compacted turn runs next.
+		prio, leasePrio, allowLease = slotPrioAux, turnPrio, true
+	case kindAdvisor:
+		prio, leasePrio, allowLease = turnPrio, turnPrio, false
+	}
+	c, _ := ctx.Value(callKey{}).(*modelCall)
+	onWait := func() {
+		if c != nil {
+			c.queued()
+		}
+	}
+	release, waited, err := s.slots.acquire(ctx, s.sessionID, prio, leasePrio, allowLease, onWait)
+	if err != nil {
+		return nil, err
+	}
+	if c != nil && waited > 0 {
+		c.setSlotWait(waited)
+	}
+
+	return release, nil
 }

@@ -89,7 +89,7 @@ func (w *wiring) tools(ctx, approvals context.Context, req core.Request, session
 	}
 	registry = withPatch(registry, offersPatch(w.e.models, req), w.patchGate(approvals, req))
 	registry = w.withAgents(registry, req)
-	registry = withQuestions(registry, questionTranslator{offered: w.offersQuestions(req), subagent: isSubagent(req.SessionID), ctx: approvals, ask: w.askUser})
+	registry = withQuestions(registry, questionTranslator{offered: w.offersQuestions(req), subagent: isSubagent(req.SessionID), ctx: approvals, ask: w.askUser, yield: func() { w.e.yieldSlot(req.SessionID) }})
 	registry = withGoals(registry, goalTranslator{offered: w.offersGoals(req), root: !isSubagent(req.SessionID), ctx: approvals, goal: w.goal})
 	offered, refused := w.offersAdvisor(req)
 	w.e.advisorRuns.Store(req.SessionID, offered && !refused)

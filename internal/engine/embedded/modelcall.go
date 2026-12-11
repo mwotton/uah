@@ -73,6 +73,7 @@ type modelCall struct {
 	// a is the attempt, last its last data, shown the last ModelProgress.
 	a           attemptDiag
 	last, shown time.Time
+	slotWait    time.Duration
 	terminal    string   // the stream's terminal event
 	failure     apiError // a failed response's error
 }
@@ -115,6 +116,7 @@ type attemptDiag struct {
 	RequestEffort string `json:"request_effort,omitempty"`
 	EffortUpdate  bool   `json:"effort_update,omitempty"`
 	NetworkWaitMS int64  `json:"network_wait_ms"`
+	SlotWaitMS    int64  `json:"slot_wait_ms,omitempty"`
 	Result        string `json:"result"`
 	Reason        string `json:"reason,omitempty"`
 	DelayMS       int64  `json:"delay_ms,omitempty"`
@@ -271,6 +273,22 @@ func (c *modelCall) setEffort(e effortLine) {
 	c.effort = e
 }
 
+// queued reports that the turn request is waiting for a thinking slot.
+func (c *modelCall) queued() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.last = time.Now()
+	c.progressLocked(engine.PhaseQueued, true)
+}
+
+// setSlotWait records how long the request waited for a thinking slot before
+// its first attempt began.
+func (c *modelCall) setSlotWait(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.slotWait = d
+}
+
 // start begins an attempt: the one before it was a retry, its text void.
 func (c *modelCall) start(sent int64) {
 	c.mu.Lock()
@@ -279,7 +297,9 @@ func (c *modelCall) start(sent int64) {
 	c.a = attemptDiag{
 		Diag: "model_attempt", At: time.Now(), Kind: c.kind, Attempt: c.a.Attempt + 1, Max: c.max, SentBytes: sent, BodyBytes: sent,
 		Effort: c.effort.effort, EffortReason: c.effort.reason, RequestEffort: c.effort.request, EffortUpdate: c.effort.update,
+		SlotWaitMS: c.slotWait.Milliseconds(),
 	}
+	c.slotWait = 0
 	c.last, c.lost, c.terminal, c.failure, c.tool, c.outputs = c.a.At, false, "", apiError{}, toolCall{}, attemptOutputs{}
 	c.remote.reset()
 	c.resetLocked()

@@ -416,6 +416,7 @@ func (j *advisorJobs) run(ctx context.Context, op operation.Operation, state ope
 		return
 	}
 	op = *step.Operation
+	j.e.yieldSlot(j.sessionID)
 	text, why := j.advise(ctx, plan.CallID)
 	if ctx.Err() != nil && j.ctx.Err() == nil { // canceled by the coordinator
 		j.finish(operation.CancelRemoteJob(op))

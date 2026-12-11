@@ -168,6 +168,16 @@ func (w *wiring) start(ctx context.Context, opts engine.Options) (*agent, error)
 	}
 	w.closers = append(w.closers, closer{close: sw.Close})
 	sw.seen, sw.cacheKey = w.e.last.recorder(req.SessionID), w.e.cacheKey(req.SessionID)
+	sw.sessionID, sw.subagent, sw.slots = req.SessionID, isSubagent(req.SessionID), w.e.slots
+	if w.ask != nil && w.e.slots != nil {
+		baseAsk := w.ask
+		sid := req.SessionID
+		w.ask = func(askCtx context.Context, askPrompt approval.Prompt) approval.Answer {
+			w.e.yieldSlot(sid)
+
+			return baseAsk(askCtx, askPrompt)
+		}
+	}
 	if w.e.cfg.AutoReview || w.ask != nil || w.mode.get().ReviewerDecides() {
 		w.ask = w.reviewedAsk(sw, req) //nolint:contextcheck,nolintlint // on Linux, the sandbox probes bwrap once per process, with its own timeout; not on darwin
 	}
@@ -207,7 +217,7 @@ func (w *wiring) start(ctx context.Context, opts engine.Options) (*agent, error)
 		return nil, err
 	}
 	advisor := w.advisorJobs(runCtx, sw, req, string(s.id))
-	operations := w.commands.wrap(withPolicyOperations(operation.NewLocalOperationManager(runCtx, newMCPJobs(runCtx, w.e.cfg.MCP), newAgentJobs(runCtx, w.e.cfg.Subagents, string(s.id)), newShellJobs(runCtx, &w.e.shells, w.shellSession, string(s.id), filepath.Join(w.l.SessionsDir, "operations", string(s.id), "shells")), newPatchJobs(runCtx), newQuestionJobs(runCtx), newGoalJobs(runCtx), advisor), w.opAllowed))
+	operations := w.commands.wrap(withPolicyOperations(operation.NewLocalOperationManager(runCtx, newMCPJobs(runCtx, w.e.cfg.MCP), newAgentJobs(runCtx, w.e.cfg.Subagents, string(s.id), w.e.yieldSlot), newShellJobs(runCtx, &w.e.shells, w.shellSession, string(s.id), filepath.Join(w.l.SessionsDir, "operations", string(s.id), "shells"), w.e.yieldSlot), newPatchJobs(runCtx), newQuestionJobs(runCtx), newGoalJobs(runCtx), advisor), w.opAllowed))
 	first := compaction.Trigger("")
 	switch {
 	case opts.Clear:
@@ -436,6 +446,7 @@ func (w *wiring) finish(a *agent, err error, closers []closer) {
 		}
 	}
 	_ = w.l.Stdout.Close()
+	w.e.yieldSlot(w.l.Request.SessionID)
 	close(a.done)
 }
 

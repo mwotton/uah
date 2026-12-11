@@ -84,6 +84,9 @@ type child struct {
 	// until it ends, by its timeout at the latest (max_wait, the
 	// advisor's timeout).
 	waits map[string]bool
+	// queued is true while the child's model request is waiting for an engine
+	// thinking slot (engine.PhaseQueued), which keeps it from being stalled.
+	queued bool
 	// unstalled is closed once a stall's interrupt is in: the next message
 	// waits for it (a session that cannot take the interrupt cannot take
 	// the message either), so the interrupt cannot stop the message's run,
@@ -329,8 +332,11 @@ func (c *child) trackWaits(e core.Event) {
 		}
 	case core.ToolFinished:
 		delete(c.waits, e.CallID)
+	case engine.ModelProgress:
+		c.queued = e.Phase == engine.PhaseQueued
 	case core.RunFinished:
 		clear(c.waits)
+		c.queued = false
 	}
 }
 
@@ -542,7 +548,7 @@ func (m *Manager) stall(c *child) {
 
 		return
 	}
-	if c.status.State != engine.AgentRunning || c.review || c.asking > 0 || len(c.waits) > 0 || c.stopCheck != 0 || c.s == nil {
+	if c.status.State != engine.AgentRunning || c.review || c.asking > 0 || len(c.waits) > 0 || c.queued || c.stopCheck != 0 || c.s == nil {
 		c.quiet.Reset(m.cfg.StallAfter)
 		m.mu.Unlock()
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/viktordanov/uah/internal/agents"
 	"github.com/viktordanov/uah/internal/config"
@@ -24,11 +25,16 @@ type Agents struct {
 	Effort string
 	// ReviewLimits bound each /review (review_time_limit and the others).
 	ReviewLimits agents.ReviewLimits
+	// ThinkingSlots limits concurrent in-flight model calls across the engine
+	// (0 disables). SlotYieldAfter is the sticky grace period before yielding
+	// a slot to a waiting subagent (0: engine default 1s; negative: immediate).
+	ThinkingSlots  int
+	SlotYieldAfter time.Duration
 }
 
 // pickAgents checks the [agents] keys and applies Codex's defaults, and
 // the /review limits (pickReviewLimits).
-func pickAgents(cfg config.Config) (Agents, error) {
+func pickAgents(in Inputs, cfg config.Config) (Agents, error) {
 	limits, err := pickReviewLimits(cfg)
 	if err != nil {
 		return Agents{}, err
@@ -52,6 +58,23 @@ func pickAgents(cfg config.Config) (Agents, error) {
 	}
 	if a.Effort != "" && !slices.Contains(session.Efforts, a.Effort) {
 		return Agents{}, usage(fmt.Errorf("invalid agents.default_subagent_reasoning_effort %q", a.Effort))
+	}
+	if in.ThinkingSlotsSet {
+		if in.ThinkingSlots < 0 {
+			return Agents{}, usage(fmt.Errorf("invalid thinking-slots %d (want 0 or more)", in.ThinkingSlots))
+		}
+		a.ThinkingSlots = in.ThinkingSlots
+	}
+	if yieldText := in.SlotYieldAfter; yieldText != "" {
+		d, err := time.ParseDuration(yieldText)
+		if err != nil || d < 0 {
+			return Agents{}, usage(fmt.Errorf("invalid slot_yield_after %q (want a duration >= 0, such as 1s or 0s)", yieldText))
+		}
+		if d == 0 {
+			a.SlotYieldAfter = -1 // explicit immediate yield (distinguished from unset 0)
+		} else {
+			a.SlotYieldAfter = d
+		}
 	}
 
 	return a, nil

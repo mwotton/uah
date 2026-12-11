@@ -109,6 +109,11 @@ type Inputs struct {
 	DenyTools []string
 	// NoSkills is --no-skills: no skill is discovered or offered.
 	NoSkills bool
+	// ThinkingSlots is --thinking-slots / UAH_THINKING_SLOTS (0 disables).
+	ThinkingSlots    int
+	ThinkingSlotsSet bool
+	// SlotYieldAfter is --slot-yield-after / UAH_SLOT_YIELD_AFTER (e.g. "1s", "0s").
+	SlotYieldAfter string
 }
 
 // Resolved is what Resolve decides.
@@ -256,7 +261,7 @@ func Resolve(in Inputs, resumed session.Info, cfg config.Config) (Resolved, erro
 	if err != nil {
 		return Resolved{}, err
 	}
-	agentSettings, err := pickAgents(cfg)
+	agentSettings, err := pickAgents(in, cfg)
 	if err != nil {
 		return Resolved{}, err
 	}

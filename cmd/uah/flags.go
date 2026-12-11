@@ -96,6 +96,21 @@ func sessionFlags() []cli.Flag {
 				return nil
 			},
 		},
+		&cli.IntFlag{
+			Name: "thinking-slots", Usage: "limit concurrent in-flight model calls across the session tree (0 disables)",
+			DefaultText: "0 (unlimited)", Sources: cli.EnvVars(app.EnvThinkingSlots),
+			Validator: func(n int) error {
+				if n < 0 {
+					return fmt.Errorf("invalid thinking-slots %d (want 0 or more)", n)
+				}
+
+				return nil
+			},
+		},
+		&cli.StringFlag{
+			Name: "slot-yield-after", Usage: "sticky grace period after a turn before yielding a thinking slot to waiting subagents (e.g. 1s, 0s)",
+			DefaultText: "1s", Sources: cli.EnvVars(app.EnvSlotYieldAfter),
+		},
 		&cli.BoolFlag{Name: "allow-dotenv", Usage: "run even if the workspace .env sets risky variables"},
 		userFileFlag(),
 		&cli.BoolFlag{Name: "no-instructions", Usage: "do not load AGENTS.md or CLAUDE.md files"},
@@ -194,6 +209,9 @@ func inputs(cmd *cli.Command) app.Inputs {
 		Tools:              toolsFlag(cmd),
 		DenyTools:          toolpolicy.Parse(cmd.String(flagDenyTools)),
 		NoSkills:           cmd.Bool("no-skills"),
+		ThinkingSlots:      cmd.Int("thinking-slots"),
+		ThinkingSlotsSet:   cmd.IsSet("thinking-slots"),
+		SlotYieldAfter:     cmd.String("slot-yield-after"),
 	}
 }
 

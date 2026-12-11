@@ -197,7 +197,7 @@ func newEngine(r Resolved, stateDir, sandboxDir string, logger *slog.Logger, p p
 		Compaction: r.Compaction, ContextWindow: r.Settings.ContextWindow, StreamIdleTimeout: r.StreamIdle, ResponsesWebSocket: r.WebSocket,
 		BeforeCompact: preCompactHook(opts.Hooks, r.Settings), Subagents: p.subagents, AskUser: p.askUser,
 		Goals: !r.Goals.Disabled, ReturnMemory: true, Tools: r.Tools, NoSkills: r.NoSkills, NoSkillMentions: r.NoSkillMentions, NoToolBridge: r.NoToolBridge,
-		Advisor: r.Advisor,
+		Advisor: r.Advisor, ThinkingSlots: r.Agents.ThinkingSlots, SlotYieldAfter: r.Agents.SlotYieldAfter,
 	}
 
 	return embedded.New(ecfg)

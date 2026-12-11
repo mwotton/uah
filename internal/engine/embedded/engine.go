@@ -162,6 +162,14 @@ type Config struct {
 	// Advisor configures the advisor tool (advisor.go); its zero value
 	// has none.
 	Advisor Advisor
+	// ThinkingSlots limits concurrent in-flight model calls across the engine
+	// (root session, subagents, compaction, auto-review, advisor). 0 disables.
+	ThinkingSlots int
+	// SlotYieldAfter is how long a session keeps a sticky soft lease on a
+	// thinking slot after finishing a model call before handing it to a
+	// waiting peer or lower-priority session (0: DefaultSlotYieldAfter;
+	// negative: immediate release with no sticky lease).
+	SlotYieldAfter time.Duration
 }
 
 // Engine runs the agent in process.
@@ -192,6 +200,8 @@ type Engine struct {
 	// their tool bridges (bridge.go).
 	shells  shells
 	bridges bridges
+	// slots bounds concurrent model calls when cfg.ThinkingSlots > 0 (slots.go).
+	slots *slotPool
 }
 
 // Forget drops what the engine kept for a session that closed: the
@@ -210,6 +220,7 @@ func (e *Engine) Forget(sessionID string) {
 	e.advisorUses.Delete(sessionID)
 	e.last.forget(sessionID)
 	e.forgetSockets(sessionID)
+	e.yieldSlot(sessionID)
 }
 
 func New(cfg Config) *Engine {
@@ -229,7 +240,7 @@ func New(cfg Config) *Engine {
 	if cfg.MaxWait <= 0 {
 		cfg.MaxWait = engine.DefaultMaxWait
 	}
-	e := &Engine{cfg: cfg, models: catalog}
+	e := &Engine{cfg: cfg, models: catalog, slots: newSlotPool(cfg.ThinkingSlots, cfg.SlotYieldAfter)}
 	if cfg.ReturnMemory {
 		e.runs.free, e.runs.delay = debug.FreeOSMemory, releaseDelay
 	}
@@ -271,6 +282,7 @@ func (e *Engine) StartMCP(ctx context.Context) []mcp.ServerStatus {
 func (e *Engine) Close() error {
 	e.shells.close()
 	e.bridges.close()
+	e.slots.close()
 	var errs []error
 	if c, ok := e.cfg.Subagents.(io.Closer); ok {
 		errs = append(errs, c.Close())
@@ -400,6 +412,22 @@ func (s *lockedSink) emit(e core.Event) {
 
 // Subagents is the engine's subagents, for a view that follows one.
 func (e *Engine) Subagents() engine.Subagents { return e.cfg.Subagents }
+
+// yieldSlot immediately releases sessionID's sticky thinking-slot lease, if any.
+func (e *Engine) yieldSlot(sessionID string) {
+	if e != nil && e.slots != nil {
+		e.slots.yield(sessionID)
+	}
+}
+
+// SlotStats reports the thinking-slot scheduler's counters (zero when disabled).
+func (e *Engine) SlotStats() SlotStats {
+	if e == nil || e.slots == nil {
+		return SlotStats{}
+	}
+
+	return e.slots.snapshot()
+}
 
 // StopShell stops one of a session's background shells
 // (engine.ShellStopper).
